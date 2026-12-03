@@ -103,6 +103,20 @@
             min-width: 130px;
         }
 
+        .results-filters-bar {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+            align-items: flex-end;
+        }
+
+        .results-filters-bar .form-group {
+            flex: 1;
+            min-width: 165px;
+            margin-bottom: 0;
+        }
+
         .exam-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 15px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
         
         /* العداد وزر لوحة الأسئلة في الأعلى */
@@ -349,8 +363,8 @@
         </div>
 
         <div id="teacherResultsSection" style="display: none;">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;">
-                <div class="form-group" style="flex: 1; min-width: 200px; margin-bottom: 0;">
+            <div class="results-filters-bar">
+                <div class="form-group">
                     <label><i class="fas fa-filter"></i> Filter by Grade:</label>
                     <select id="filterGradeSelect" onchange="renderTeacherResultsTable()">
                         <option value="ALL">All Grades</option>
@@ -359,7 +373,25 @@
                         <option value="Third Year Secondary">Third Year Secondary</option>
                     </select>
                 </div>
-                <button type="button" class="btn btn-excel" style="width: auto; height: 42px; margin-top: 20px;" onclick="exportResultsToExcel()">
+
+                <div class="form-group">
+                    <label><i class="fas fa-map-marker-alt"></i> Filter by Center:</label>
+                    <select id="filterResultCenterSelect" onchange="renderTeacherResultsTable()">
+                        <option value="ALL">All Centers</option>
+                        <option value="Al-Tag Center">Al-Tag Center</option>
+                        <option value="Al-Batoul Center">Al-Batoul Center</option>
+                        <option value="Teba Center">Teba Center</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label><i class="fas fa-file-alt"></i> Filter by Exam:</label>
+                    <select id="filterResultExamSelect" onchange="renderTeacherResultsTable()">
+                        <option value="ALL">All Exams</option>
+                    </select>
+                </div>
+
+                <button type="button" class="btn btn-excel" style="width: auto; height: 42px; margin-top: 0;" onclick="exportResultsToExcel()">
                     <i class="fas fa-file-excel"></i> Export to Excel
                 </button>
             </div>
@@ -650,8 +682,12 @@
                             examsData.push(item);
                         });
                     }
+                    populateResultsExamDropdown();
                     if(currentUser && document.getElementById('examsTab').classList.contains('active')) {
                         renderExams();
+                    }
+                    if(document.getElementById('teacherResultsSection').style.display === 'block') {
+                        renderTeacherResultsTable();
                     }
                 });
 
@@ -664,7 +700,11 @@
                             userResults.push(item);
                         });
                     }
+                    populateResultsExamDropdown();
                     updatePendingBadge();
+                    if(document.getElementById('teacherResultsSection').style.display === 'block') {
+                        renderTeacherResultsTable();
+                    }
                     if(currentUser && document.getElementById('profileTab').classList.contains('active')) {
                         renderStudentProfile();
                     }
@@ -1172,6 +1212,7 @@
             }
         } else if (view === 'viewResults') {
             document.getElementById('teacherResultsSection').style.display = 'block';
+            populateResultsExamDropdown();
             renderTeacherResultsTable();
         } else if (view === 'viewPending') {
             document.getElementById('teacherPendingSection').style.display = 'block';
@@ -1405,20 +1446,55 @@
         });
     }
 
+    function populateResultsExamDropdown() {
+        var select = document.getElementById('filterResultExamSelect');
+        if (!select) return;
+        var currentVal = select.value || 'ALL';
+        select.innerHTML = '<option value="ALL">All Exams</option>';
+
+        var seenTitles = {};
+        examsData.forEach(function(exam) {
+            if (exam && exam.title && !seenTitles[exam.title]) {
+                seenTitles[exam.title] = true;
+                select.innerHTML += '<option value="' + exam.title.replace(/"/g, '&quot;') + '">' + exam.title + '</option>';
+            }
+        });
+
+        userResults.forEach(function(r) {
+            if (r && r.examTitle && !seenTitles[r.examTitle]) {
+                seenTitles[r.examTitle] = true;
+                select.innerHTML += '<option value="' + r.examTitle.replace(/"/g, '&quot;') + '">' + r.examTitle + '</option>';
+            }
+        });
+
+        select.value = currentVal;
+        if (select.value !== currentVal) {
+            select.value = 'ALL';
+        }
+    }
+
+    function getFilteredTeacherResults() {
+        var selectedGrade = document.getElementById('filterGradeSelect').value;
+        var selectedCenter = document.getElementById('filterResultCenterSelect').value;
+        var selectedExam = document.getElementById('filterResultExamSelect').value;
+
+        return userResults.filter(function(r) {
+            var matchGrade = (selectedGrade === 'ALL') || (r.studentGrade === selectedGrade);
+            var matchCenter = (selectedCenter === 'ALL') || ((r.studentCenter || 'N/A') === selectedCenter);
+            var matchExam = (selectedExam === 'ALL') || (r.examTitle === selectedExam);
+            return matchGrade && matchCenter && matchExam;
+        });
+    }
+
     function renderTeacherResultsTable() {
         var tbody = document.getElementById('studentsResultsTable');
         if (!tbody) return;
 
         tbody.innerHTML = "";
-        var selectedGrade = document.getElementById('filterGradeSelect').value;
-
-        var filtered = userResults;
-        if (selectedGrade !== 'ALL') {
-            filtered = userResults.filter(function(r){ return r.studentGrade === selectedGrade; });
-        }
+        var filtered = getFilteredTeacherResults();
 
         if (filtered.length === 0) {
-            tbody.innerHTML = "<tr><td colspan='8'>No results recorded for this grade yet.</td></tr>";
+            tbody.innerHTML = "<tr><td colspan='8'>No results matching the selected filters.</td></tr>";
             return;
         }
 
@@ -1434,10 +1510,9 @@
 
     function exportResultsToExcel() {
         var selectedGrade = document.getElementById('filterGradeSelect').value;
-        var filtered = userResults;
-        if (selectedGrade !== 'ALL') {
-            filtered = userResults.filter(function(r){ return r.studentGrade === selectedGrade; });
-        }
+        var selectedCenter = document.getElementById('filterResultCenterSelect').value;
+        var selectedExam = document.getElementById('filterResultExamSelect').value;
+        var filtered = getFilteredTeacherResults();
 
         if (filtered.length === 0) {
             alert("No results to export!");
@@ -1461,7 +1536,8 @@
         var workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, worksheet, "Results");
 
-        var fileName = "Student_Results_" + selectedGrade + "_" + Date.now() + ".xlsx";
+        var filterTag = [selectedGrade, selectedCenter, selectedExam].join('_').replace(/[^A-Za-z0-9_-]/g, '_');
+        var fileName = "Student_Results_" + filterTag + "_" + Date.now() + ".xlsx";
         XLSX.writeFile(workbook, fileName);
     }
 
